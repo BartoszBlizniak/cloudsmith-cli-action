@@ -54,7 +54,10 @@ if ([string]::IsNullOrWhiteSpace($cliVersion)) {
   $cliVersion = "latest"
 }
 
-$installRoot = $env:INPUT_INSTALL_DIRECTORY
+$installRoot = [string]$env:INPUT_INSTALL_DIRECTORY
+if ($installRoot.Contains("`n") -or $installRoot.Contains("`r")) {
+  throw "install-directory must not contain a newline"
+}
 if ([string]::IsNullOrWhiteSpace($installRoot)) {
   $installRoot = Join-Path $env:RUNNER_TEMP "cloudsmith-cli"
 }
@@ -88,6 +91,13 @@ $target = $result['target']
 $binDirectory = $result['bin_dir']
 $executable = $result['executable']
 
+# These values are written line-by-line to the GitHub command files.
+foreach ($value in @($resolvedVersion, $target, $binDirectory, $executable)) {
+  if ($value.Contains("`n") -or $value.Contains("`r")) {
+    throw "Installer result must not contain a newline"
+  }
+}
+
 if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
   throw "Cloudsmith executable was not installed at $executable"
 }
@@ -116,8 +126,13 @@ if ($hasOidcNamespace) {
   Write-JobEnvironment -Name CLOUDSMITH_OIDC_AUDIENCE -Value $audience
 }
 
-if (-not [string]::IsNullOrEmpty($env:INPUT_API_HOST)) {
-  Write-JobEnvironment -Name CLOUDSMITH_API_HOST -Value $env:INPUT_API_HOST
+$apiHost = [string]$env:INPUT_API_HOST
+if (-not [string]::IsNullOrEmpty($apiHost)) {
+  if (-not $apiHost.Contains('://')) {
+    # Match v2, which prefixed bare hosts with https://.
+    $apiHost = "https://$apiHost"
+  }
+  Write-JobEnvironment -Name CLOUDSMITH_API_HOST -Value $apiHost
 }
 if (-not [string]::IsNullOrEmpty($env:INPUT_API_PROXY)) {
   Write-JobEnvironment -Name CLOUDSMITH_API_PROXY -Value $env:INPUT_API_PROXY

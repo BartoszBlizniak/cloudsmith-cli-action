@@ -89,6 +89,23 @@ Implementation complete; local validation green. Remaining work listed at the bo
 - `setup.ps1` failure paths tested locally via pwsh (throws at correct points;
   installer itself is Windows-only so happy path is CI-verified).
 
+## Review outcome
+
+External review done. Fixed:
+
+- `api-host` normalization: bare hosts (no `://`) now get an `https://` prefix
+  before export, matching v2 behaviour.
+- CR/LF validation: `install-directory` input and all parsed installer result
+  values (version/target/bin_dir/executable) are rejected if they contain a
+  newline, since they're written line-by-line to GITHUB_PATH/ENV/OUTPUT.
+
+Intentionally deferred (flagged in review):
+
+- Vendored installer defaults to the test repository — revert before GA
+  (already in Remaining work).
+- Drift check compares only local checksums — pin against a real installer
+  release once one exists.
+
 ## Remaining work
 
 - Push to a fork and run the workflows (see TESTING.md).

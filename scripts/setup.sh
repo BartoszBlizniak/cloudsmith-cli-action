@@ -67,6 +67,8 @@ if [[ -z "$cli_version" ]]; then
 fi
 
 install_root="$INPUT_INSTALL_DIRECTORY"
+[[ "$install_root" != *$'\n'* && "$install_root" != *$'\r'* ]] \
+  || fail "install-directory must not contain a newline"
 if [[ -z "$install_root" ]]; then
   install_root="${RUNNER_TEMP}/cloudsmith-cli"
 fi
@@ -86,6 +88,11 @@ executable="$(read_result executable)"
 
 [[ -n "$resolved_version" && -n "$target" && -n "$bin_dir" && -n "$executable" ]] \
   || fail "Installer did not return the expected result fields"
+# These values are written line-by-line to the GitHub command files.
+for value in "$resolved_version" "$target" "$bin_dir" "$executable"; do
+  [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] \
+    || fail "Installer result must not contain a newline"
+done
 [[ -x "$executable" ]] || fail "Cloudsmith executable was not installed at $executable"
 
 printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
@@ -111,7 +118,12 @@ if [[ "$has_oidc_namespace" == "yes" ]]; then
   append_env CLOUDSMITH_OIDC_AUDIENCE "$audience"
 fi
 
-[[ -z "$INPUT_API_HOST" ]] || append_env CLOUDSMITH_API_HOST "$INPUT_API_HOST"
+api_host="$INPUT_API_HOST"
+if [[ -n "$api_host" && "$api_host" != *"://"* ]]; then
+  # Match v2, which prefixed bare hosts with https://.
+  api_host="https://$api_host"
+fi
+[[ -z "$api_host" ]] || append_env CLOUDSMITH_API_HOST "$api_host"
 [[ -z "$INPUT_API_PROXY" ]] || append_env CLOUDSMITH_API_PROXY "$INPUT_API_PROXY"
 [[ -z "$INPUT_API_USER_AGENT" ]] || append_env CLOUDSMITH_API_USER_AGENT "$INPUT_API_USER_AGENT"
 
