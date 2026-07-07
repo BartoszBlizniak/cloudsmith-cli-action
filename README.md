@@ -1,93 +1,97 @@
-# Cloudsmith CLI Install Action
+# Cloudsmith CLI Setup Action
 
-[![Test Status](https://github.com/cloudsmith-io/cloudsmith-cli-action/actions/workflows/test_install.yml/badge.svg)](https://github.com/cloudsmith-io/cloudsmith-cli-action/actions/workflows/test_install.yml)
+[![Test Status](https://github.com/cloudsmith-io/cloudsmith-cli-action/actions/workflows/test.yml/badge.svg)](https://github.com/cloudsmith-io/cloudsmith-cli-action/actions/workflows/test.yml)
 [![GitHub Marketplace](https://img.shields.io/badge/Marketplace-Cloudsmith%20CLI%20Install-blue.svg?colorA=24292e&colorB=0366d6&style=flat&longCache=true&logo=github)](https://github.com/marketplace/actions/cloudsmith-cli-install-action)
-[![Node.js Version](https://img.shields.io/badge/node-24-brightgreen.svg)](https://nodejs.org/)
 [![License](https://img.shields.io/github/license/cloudsmith-io/cloudsmith-cli-action.svg)](LICENSE)
 [![Version](https://img.shields.io/github/v/release/cloudsmith-io/cloudsmith-cli-action.svg)](https://github.com/cloudsmith-io/cloudsmith-cli-action/releases)
 
-This GitHub Action installs the Cloudsmith CLI and pre-authenticates it using OIDC or API Key. 🚀
+Installs the standalone [Cloudsmith CLI](https://github.com/cloudsmith-io/cloudsmith-cli) binary, adds it to `PATH`, and configures API key or OIDC authentication for the rest of your job. No Python or Node.js required. 🚀
 
-## ⚠️ Important Notices for v2
+Runs on Linux, macOS, and Windows runners, including ARM64.
 
-**Breaking Changes:**
-- **Node.js 24 Required:** `@v2` requires Node.js 24 as a minimum. If you still rely on Node.js 20, please use `@v1` and plan for future migration.
-- **OIDC Audience Default Changed:** The default OIDC audience has changed from `api://AzureADTokenExchange` to `https://github.com/{org-name}` (using `GITHUB_REPOSITORY_OWNER`) for improved security. If you're using OIDC with audience claim validation, you may need to update your configuration or explicitly set `oidc-audience: 'api://AzureADTokenExchange'` to maintain the previous behavior.
+## Usage with OIDC (recommended)
 
-> **⚠️ Notice:** If you are running on self-hosted runners, Python version 3.9 or higher is required. Please ensure your runner meets this requirement to avoid any issues. We recommend using [setup-python](https://github.com/actions/setup-python) action for installing Python. 🐍
+Cloudsmith OIDC [documentation](https://docs.cloudsmith.com/authentication/openid-connect). The workflow (or job) needs the `id-token: write` permission; the CLI exchanges the GitHub OIDC token for a Cloudsmith token on its first authenticated command.
 
+```yaml
+permissions:
+  id-token: write
+  contents: read
+
+steps:
+  - uses: cloudsmith-io/cloudsmith-cli-action@v3
+    with:
+      oidc-namespace: 'your-namespace'
+      oidc-service-slug: 'your-service-account-slug'
+
+  - run: cloudsmith whoami
+```
+
+## Usage with an API Key
+
+Personal API keys can be found [here](https://cloudsmith.io/user/settings/api/). For CI/CD deployments we recommend [Service Accounts](https://docs.cloudsmith.com/accounts-and-teams/service-accounts).
+
+```yaml
+steps:
+  - uses: cloudsmith-io/cloudsmith-cli-action@v3
+    with:
+      api-key: ${{ secrets.CLOUDSMITH_API_KEY }}
+
+  - run: cloudsmith whoami
+```
 
 ## Inputs
 
-### Authentication & Installation
-
-| Input                  | Description | Required | Default |
-|------------------------|-------------|----------|---------|
-| `cli-version` | Specific version of the Cloudsmith CLI to install | No | Latest |
-| `api-key` | API Key for Cloudsmith authentication | No | - |
+| Input | Description | Required | Default |
+|-------|-------------|----------|---------|
+| `cli-version` | Cloudsmith CLI version to install, e.g. `1.19.2` | No | `latest` |
+| `install-directory` | Root directory for versioned CLI installations | No | `RUNNER_TEMP/cloudsmith-cli` |
+| `api-key` | Cloudsmith API key | No | - |
 | `oidc-namespace` | Cloudsmith organisation/namespace for OIDC | No | - |
 | `oidc-service-slug` | Cloudsmith service account slug for OIDC | No | - |
-| `oidc-auth-only` | Only perform OIDC authentication without installing the CLI | No | `false` |
-| `oidc-auth-retry` | Number of retry attempts for OIDC authentication (0-10), 5 seconds delay between retries | No | `3` |
-| `oidc-audience` | Audience to request when retrieving the GitHub OIDC token. Defaults to `https://github.com/{org-name}` using GITHUB_REPOSITORY_OWNER. You can override with a custom value like `api://AzureADTokenExchange` if needed. | No | `https://github.com/{org-name}` (dynamic) |
-| `pip-install` | Install the Cloudsmith CLI via pip | No | - |
-| `executable-path` | Path to the Cloudsmith CLI executable | No | `GITHUB_WORKSPACE/bin/` |
+| `oidc-audience` | Audience to request for the GitHub OIDC token | No | `https://github.com/{repository-owner}` |
+| `api-host` | API host override for Cloudsmith | No | - |
+| `api-proxy` | API proxy for Cloudsmith | No | - |
+| `api-ssl-verify` | Verify SSL certificates for the Cloudsmith API (`true`/`false`) | No | CLI default |
+| `api-user-agent` | User agent override for the Cloudsmith API | No | - |
+| `verify-auth` | Run `cloudsmith whoami` after setup to verify authentication | No | `false` |
 
-### CLI Configuration
+Either `api-key` or the `oidc-namespace`/`oidc-service-slug` pair must be provided.
 
-See [CLI configuration documentation](https://github.com/cloudsmith-io/cloudsmith-cli?tab=readme-ov-file#non-credentials-configini) for more details.
+## Outputs
 
-| Input                  | Description | Required | Default |
-|------------------------|-------------|----------|---------|
-| `api-host` | API Host for Cloudsmith | No | - |
-| `api-proxy` | API Proxy for Cloudsmith | No | - |
-| `api-ssl-verify` | Verify SSL certificates for Cloudsmith API | No | - |
-| `api-user-agent` | User Agent for Cloudsmith API | No | - | 
+| Output | Description |
+|--------|-------------|
+| `cli-version` | Resolved Cloudsmith CLI version |
+| `target` | Resolved binary target, e.g. `linux-x86_64-gnu` |
+| `cli-path` | Absolute path to the Cloudsmith CLI executable |
+| `bin-directory` | Directory added to `PATH` for subsequent steps |
 
-## Example Usage with OIDC
+## Environment Variables Set for Later Steps
 
-Cloudsmith OIDC [documentation](https://docs.cloudsmith.com/authentication/openid-connect)
+Depending on the inputs, the action exports: `CLOUDSMITH_API_KEY`, or `CLOUDSMITH_ORG` + `CLOUDSMITH_SERVICE_SLUG` + `CLOUDSMITH_OIDC_AUDIENCE`, plus `CLOUDSMITH_API_HOST`, `CLOUDSMITH_API_PROXY`, `CLOUDSMITH_API_USER_AGENT`, and `CLOUDSMITH_WITHOUT_API_SSL_VERIFY` when the matching inputs are set.
 
-```yaml
-uses: cloudsmith-io/cloudsmith-cli-action@v2
-with:
-  oidc-namespace: 'your-oidc-namespace'
-  oidc-service-slug: 'your-service-account-slug'
-```
+## Migrating from v2
 
-## Example Usage with API Key
+v3 installs the standalone CLI binary instead of the Python package, and the CLI itself now performs the OIDC token exchange. Existing v2 workflows that set `api-key` or `oidc-namespace`/`oidc-service-slug` work unchanged, including the default OIDC audience (`https://github.com/{repository-owner}`).
 
-Personal API Key can be found [here](https://cloudsmith.io/user/settings/api/). For CI-CD deployments we recommend using [Service Accounts](https://docs.cloudsmith.com/accounts-and-teams/service-accounts).
+The following v2 inputs and outputs were removed:
 
-```yaml
-uses: cloudsmith-io/cloudsmith-cli-action@v2
-with:
-  api-key: 'your-api-key'
-```
+| Removed (v2) | Type | Migration |
+|--------------|------|-----------|
+| `pip-install` | input | Remove. The standalone binary is always installed; Python is no longer used. |
+| `oidc-auth-only` | input | Remove. The action no longer exchanges tokens, so there is no install-free auth mode. If you only need a Cloudsmith token without the CLI, request it directly from the [Cloudsmith OIDC endpoint](https://docs.cloudsmith.com/authentication/openid-connect). |
+| `oidc-auth-retry` | input | Remove. The CLI handles the token exchange, including retries. |
+| `oidc-token-validate` | input | Remove. Use `verify-auth: 'true'` to verify authentication after setup. |
+| `executable-path` | input | Use `install-directory` to choose where the CLI is installed. The exact location is available in the `cli-path` and `bin-directory` outputs. |
+| `oidc-token` | output | Removed by design; the action never holds a Cloudsmith token. Authenticate follow-up API calls with the CLI, or fetch a token yourself from the OIDC endpoint. |
 
-## Example Usage with OIDC Authentication Only
+Behaviour changes:
 
-If you only need to authenticate with Cloudsmith's API without installing the CLI:
+- The CLI is authenticated lazily: with OIDC inputs, the token exchange happens on the first authenticated CLI command rather than during this action. Set `verify-auth: 'true'` to fail fast on bad credentials.
+- A config file is no longer written; `api-host`, `api-proxy`, `api-ssl-verify`, and `api-user-agent` are exported as `CLOUDSMITH_*` environment variables instead.
 
-```yaml
-uses: cloudsmith-io/cloudsmith-cli-action@v2
-with:
-  oidc-namespace: 'your-oidc-namespace'
-  oidc-service-slug: 'your-service-account-slug'
-  oidc-auth-only: 'true'
-```
-
-This will:
-- Perform OIDC authentication
-- Set the OIDC token as `CLOUDSMITH_API_KEY` environment variable
-- Skip CLI installation
-
-## Cloudsmith CLI Commands
-
-Full CLI feature list can be found [here](https://github.com/cloudsmith-io/cloudsmith-cli?tab=readme-ov-file#features)
-
-
-### Publish a package
+## Example: Publish a Package
 
 For all supported package formats and upload commands please visit our [Supported Formats](https://docs.cloudsmith.com/formats) page.
 
@@ -98,27 +102,28 @@ on:
   push:
     branches:
       - main
+
 permissions:
   id-token: write
   contents: read
+
 jobs:
   publish:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
       - name: Install Cloudsmith CLI
-        uses: cloudsmith-io/cloudsmith-cli-action@v2
+        uses: cloudsmith-io/cloudsmith-cli-action@v3
         with:
-          oidc-namespace: 'your-oidc-namespace'
+          oidc-namespace: 'your-namespace'
           oidc-service-slug: 'your-service-account-slug'
 
       - name: Push package to Cloudsmith
         run: |
           cloudsmith push python your-namespace/your-repository dist/*.tar.gz
 ```
+
 ## Contribution
 
 Please check our [CONTRIBUTION](CONTRIBUTION.md) doc for more information. 🤝
@@ -130,4 +135,3 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 ## Support
 
 If you have any questions or need further assistance, please open an issue on GitHub. We're here to help! Alternatively, you can contact us at [support.cloudsmith.com](https://support.cloudsmith.com/).
-
