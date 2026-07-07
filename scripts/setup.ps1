@@ -1,0 +1,146 @@
+# Runs the vendored installer and configures Cloudsmith CLI authentication
+# for later workflow steps.
+$ErrorActionPreference = "Stop"
+
+$utf8NoBom = [Text.UTF8Encoding]::new($false)
+
+function Add-GitHubLine {
+  param([string]$Path, [string]$Line)
+  [IO.File]::AppendAllText($Path, "$Line`n", $utf8NoBom)
+}
+
+# Values are written line-by-line, so a newline would inject extra variables.
+function Write-JobEnvironment {
+  param([string]$Name, [string]$Value)
+  if ($Value.Contains("`n") -or $Value.Contains("`r")) {
+    throw "$Name must not contain a newline"
+  }
+  Add-GitHubLine -Path $env:GITHUB_ENV -Line "$Name=$Value"
+  Set-Item -Path "Env:$Name" -Value $Value
+}
+
+$hasApiKey = -not [string]::IsNullOrEmpty($env:INPUT_API_KEY)
+$hasOidcNamespace = -not [string]::IsNullOrEmpty($env:INPUT_OIDC_NAMESPACE)
+$hasOidcService = -not [string]::IsNullOrEmpty($env:INPUT_OIDC_SERVICE_SLUG)
+
+if ($hasOidcNamespace -ne $hasOidcService) {
+  throw "oidc-namespace and oidc-service-slug must be supplied together"
+}
+
+if (-not $hasApiKey -and -not $hasOidcNamespace) {
+  throw "No authentication inputs were provided. Set 'api-key', or set 'oidc-namespace' and 'oidc-service-slug' (OIDC also requires the 'id-token: write' permission on the workflow or job)."
+}
+
+if (-not [string]::IsNullOrEmpty($env:INPUT_OIDC_AUDIENCE) -and -not $hasOidcNamespace) {
+  throw "oidc-audience requires oidc-namespace and oidc-service-slug"
+}
+
+if ($hasOidcNamespace -and [string]::IsNullOrEmpty($env:ACTIONS_ID_TOKEN_REQUEST_URL)) {
+  throw "OIDC authentication requires an ID token. Add 'permissions: id-token: write' to your workflow or job."
+}
+
+$apiSslVerify = ([string]$env:INPUT_API_SSL_VERIFY).ToLowerInvariant()
+if ($apiSslVerify -notin @('', 'true', 'false')) {
+  throw "api-ssl-verify must be true, false, or empty"
+}
+
+$verifyAuth = ([string]$env:INPUT_VERIFY_AUTH).ToLowerInvariant()
+if ($verifyAuth -notin @('true', 'false')) {
+  throw "verify-auth must be true or false"
+}
+
+$cliVersion = $env:INPUT_CLI_VERSION
+if ([string]::IsNullOrWhiteSpace($cliVersion)) {
+  $cliVersion = "latest"
+}
+
+$installRoot = $env:INPUT_INSTALL_DIRECTORY
+if ([string]::IsNullOrWhiteSpace($installRoot)) {
+  $installRoot = Join-Path $env:RUNNER_TEMP "cloudsmith-cli"
+}
+
+$resultFile = Join-Path $env:RUNNER_TEMP ("cloudsmith-installer-result." + [Guid]::NewGuid().ToString("N"))
+try {
+  $installer = Join-Path $env:GITHUB_ACTION_PATH "installer\install.ps1"
+  & $installer -Version $cliVersion -InstallRoot $installRoot -OutputFile $resultFile
+
+  $result = @{}
+  foreach ($line in [IO.File]::ReadAllLines($resultFile)) {
+    if ($line -match '^([^=]+)=(.*)$') {
+      $result[$matches[1]] = $matches[2]
+    }
+  }
+}
+finally {
+  if (Test-Path -LiteralPath $resultFile) {
+    Remove-Item -LiteralPath $resultFile -Force -ErrorAction SilentlyContinue
+  }
+}
+
+foreach ($required in @('version', 'target', 'bin_dir', 'executable')) {
+  if (-not $result.ContainsKey($required) -or [string]::IsNullOrWhiteSpace($result[$required])) {
+    throw "Installer did not return '$required'"
+  }
+}
+
+$resolvedVersion = $result['version']
+$target = $result['target']
+$binDirectory = $result['bin_dir']
+$executable = $result['executable']
+
+if (-not (Test-Path -LiteralPath $executable -PathType Leaf)) {
+  throw "Cloudsmith executable was not installed at $executable"
+}
+
+Add-GitHubLine -Path $env:GITHUB_PATH -Line $binDirectory
+$env:PATH = "$binDirectory;$env:PATH"
+
+if ($hasApiKey) {
+  if ($env:INPUT_API_KEY.Contains("`n") -or $env:INPUT_API_KEY.Contains("`r")) {
+    throw "api-key must not contain a newline"
+  }
+  Write-Host "::add-mask::$($env:INPUT_API_KEY)"
+  Write-JobEnvironment -Name CLOUDSMITH_API_KEY -Value $env:INPUT_API_KEY
+}
+
+if ($hasOidcNamespace) {
+  $audience = $env:INPUT_OIDC_AUDIENCE
+  if ([string]::IsNullOrEmpty($audience)) {
+    # Keep the v2 default audience so existing Cloudsmith OIDC claim
+    # mappings keep working after upgrading to v3.
+    $audience = "https://github.com/$($env:GITHUB_REPOSITORY_OWNER)"
+  }
+
+  Write-JobEnvironment -Name CLOUDSMITH_ORG -Value $env:INPUT_OIDC_NAMESPACE
+  Write-JobEnvironment -Name CLOUDSMITH_SERVICE_SLUG -Value $env:INPUT_OIDC_SERVICE_SLUG
+  Write-JobEnvironment -Name CLOUDSMITH_OIDC_AUDIENCE -Value $audience
+}
+
+if (-not [string]::IsNullOrEmpty($env:INPUT_API_HOST)) {
+  Write-JobEnvironment -Name CLOUDSMITH_API_HOST -Value $env:INPUT_API_HOST
+}
+if (-not [string]::IsNullOrEmpty($env:INPUT_API_PROXY)) {
+  Write-JobEnvironment -Name CLOUDSMITH_API_PROXY -Value $env:INPUT_API_PROXY
+}
+if (-not [string]::IsNullOrEmpty($env:INPUT_API_USER_AGENT)) {
+  Write-JobEnvironment -Name CLOUDSMITH_API_USER_AGENT -Value $env:INPUT_API_USER_AGENT
+}
+
+switch ($apiSslVerify) {
+  'true' { Write-JobEnvironment -Name CLOUDSMITH_WITHOUT_API_SSL_VERIFY -Value 'false' }
+  'false' { Write-JobEnvironment -Name CLOUDSMITH_WITHOUT_API_SSL_VERIFY -Value 'true' }
+}
+
+if ($verifyAuth -eq 'true') {
+  & $executable whoami
+  if ($LASTEXITCODE -ne 0) {
+    throw "cloudsmith whoami failed with exit code $LASTEXITCODE"
+  }
+}
+
+Add-GitHubLine -Path $env:GITHUB_OUTPUT -Line "cli-version=$resolvedVersion"
+Add-GitHubLine -Path $env:GITHUB_OUTPUT -Line "target=$target"
+Add-GitHubLine -Path $env:GITHUB_OUTPUT -Line "cli-path=$executable"
+Add-GitHubLine -Path $env:GITHUB_OUTPUT -Line "bin-directory=$binDirectory"
+
+Write-Host "Cloudsmith CLI $resolvedVersion is available at $executable"
