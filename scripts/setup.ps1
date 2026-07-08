@@ -147,9 +147,14 @@ switch ($apiSslVerify) {
 }
 
 if ($verifyAuth -eq 'true') {
-  & $executable whoami
-  if ($LASTEXITCODE -ne 0) {
-    throw "cloudsmith whoami failed with exit code $LASTEXITCODE"
+  # whoami prints its status to stdout. Some CLI builds exit 0 even on a 401,
+  # so treat the failure marker in the output as authoritative too.
+  $authOutput = & $executable whoami 2>&1
+  $authStatus = $LASTEXITCODE
+  $authOutput | ForEach-Object { Write-Output $_ }
+  $authFailed = ($authOutput | Out-String) -match 'Failed to retrieve your authentication status'
+  if ($authStatus -ne 0 -or $authFailed) {
+    throw "Authentication verification failed. Check the credentials passed to this action."
   }
 }
 

@@ -133,7 +133,18 @@ case "$api_ssl_verify" in
 esac
 
 if [[ "$verify_auth" == "true" ]]; then
-  "$executable" whoami
+  # whoami prints its status to stdout. Some CLI builds exit 0 even on a 401,
+  # so treat the failure marker in the output as authoritative too.
+  if auth_output="$("$executable" whoami 2>&1)"; then
+    auth_status=0
+  else
+    auth_status=$?
+  fi
+  printf '%s\n' "$auth_output"
+  if [[ "$auth_status" -ne 0 ]] \
+    || grep -qF 'Failed to retrieve your authentication status' <<< "$auth_output"; then
+    fail "Authentication verification failed. Check the credentials passed to this action."
+  fi
 fi
 
 {
