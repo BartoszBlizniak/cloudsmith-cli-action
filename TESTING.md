@@ -101,3 +101,14 @@ cat env path out
 
 Reminder: this Mac's keyring holds an invalid Cloudsmith API key, so local
 `cloudsmith whoami` failures are not action bugs.
+
+## Known issue: verify-auth vs. 1.19.2 whoami exit code
+
+The vendored **1.19.2** build's `cloudsmith whoami` exits **0** on a 401 (prints
+the error to stdout but returns success). Public 1.19.0 exits nonzero. This
+originally failed the "Input validation" CI job's bad-key assertion.
+
+Fixed: `verify-auth` no longer trusts the exit code alone — it also fails when
+the whoami output contains "Failed to retrieve your authentication status"
+(both `setup.sh` and `setup.ps1`). The 1.19.2 exit-0-on-401 itself is a CLI
+regression to report upstream. See WORKLOG "Debugging" section.

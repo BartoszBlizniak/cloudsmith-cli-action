@@ -106,6 +106,40 @@ Intentionally deferred (flagged in review):
 - Drift check compares only local checksums — pin against a real installer
   release once one exists.
 
+## Debugging: input-validation CI failure (2026-07-08)
+
+Fork run 28930876178, job "Input validation" → step "Check outcomes" failed.
+`BAD_KEY_OUTCOME=success`, expected `failure`.
+
+Root cause (reproduced locally with the vendored 1.19.2 binary):
+
+- `scripts/setup.sh:135-137` verifies auth by running `"$executable" whoami`
+  and relying on `set -e` to abort on a nonzero exit.
+- The vendored **1.19.2** test-repo build's `whoami` exits **0** on a 401
+  (prints "ERROR" / "Failed to retrieve your authentication status!" to stdout
+  but returns success). Public **1.19.0** exits 145 (`ctx.exit(exc.status or 1)`,
+  401 & 0xFF = 145) — so this is a regression in the 1.19.2 build.
+- With exit 0, `set -e` doesn't fire → setup.sh runs to completion → action
+  step succeeds despite the bad key → `bad-key.outcome=success` →
+  `test "$BAD_KEY_OUTCOME" = "failure"` fails.
+
+Repro: `install.sh --version 1.19.2 --install-root <dir>`, then
+`env -i CLOUDSMITH_API_KEY=bad <bin> whoami; echo $?` → prints 401, exit 0.
+All whoami output is on stdout (nothing on stderr).
+
+Fix (action-side defensive check, both scripts): verify-auth now captures
+whoami output, prints it, and fails if the exit code is nonzero OR the output
+contains "Failed to retrieve your authentication status". Robust across the
+1.19.0 (nonzero exit) and 1.19.2 (exit 0) builds.
+`scripts/setup.sh:135-147`, `scripts/setup.ps1:149-159`.
+
+Verified: bad key → action fails (exit 1, `::error::`); success message +
+exit 0 → passes; nonzero exit → fails. Tested on the real 1.19.2 binary
+end-to-end plus a bash/pwsh stub matrix. shellcheck + PSScriptAnalyzer clean.
+
+Still worth flagging separately: 1.19.2 whoami exit-0-on-401 is a CLI
+regression vs 1.19.0 — report upstream so the exit code can be trusted again.
+
 ## Remaining work
 
 - Push to a fork and run the workflows (see TESTING.md).
