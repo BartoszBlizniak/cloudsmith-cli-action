@@ -161,7 +161,7 @@ jobs:
         id: setup
         uses: ./
         with:
-          cli-version: "1.19.2"
+          cli-version: "1.19.4"
           install-directory: ${{ github.workspace }}/.cloudsmith-cli
           oidc-namespace: placeholder-namespace
           oidc-service-slug: placeholder-service
@@ -174,13 +174,13 @@ jobs:
           OUTPUT_CLI_PATH: ${{ steps.setup.outputs.cli-path }}
         run: |
           set -euo pipefail
-          test "$OUTPUT_CLI_VERSION" = "1.19.2"
+          test "$OUTPUT_CLI_VERSION" = "1.19.4"
           case "$OUTPUT_CLI_PATH" in
             "$GITHUB_WORKSPACE/.cloudsmith-cli/"*) ;;
             *) echo "unexpected cli-path: $OUTPUT_CLI_PATH"; exit 1 ;;
           esac
           test "$CLOUDSMITH_OIDC_AUDIENCE" = "test-audience"
-          cloudsmith --version | tr -d '\r' | grep -Fx "CLI Package Version: 1.19.2"
+          cloudsmith --version | tr -d '\r' | grep -Fx "CLI Package Version: 1.19.4"
 
   test-input-validation:
     name: Input validation
